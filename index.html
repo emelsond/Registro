@@ -69,7 +69,7 @@ let clave = '';
 const decir = t => { $('msg').textContent = t; if (t) window.scrollTo(0, 0); };
 const fallo = e => { $('guardar').disabled = false; decir(e.message.replace('Error: ', '')); };
 // PEGUE AQUÍ el enlace de su aplicación web (termina en /exec)
-const API = 'PEGAR_ENLACE_EXEC';
+const API = 'https://script.google.com/macros/s/AKfycbxKf49AHR04fuSCAGWQv0UNNCmZAPju2NLUJVLAIjLzmw-45YEiVrtV1sYSr9WOYbOs/exec';
 const llamar = async (fn, args) => {
   if (!API.endsWith('/exec')) throw new Error('Falta pegar el enlace /exec en index.html.');
   let j;
