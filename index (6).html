@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Registro de personal</title>
+<style>
+body{margin:0;background:#f2f5f9;color:#14233b;font:16px/1.4 system-ui,sans-serif}
+main{max-width:520px;margin:auto;padding:14px;display:grid;gap:12px}
+h1{font-size:1.4rem;margin:0}
+form,section{background:#fff;border:1px solid #cbd5e3;border-radius:10px;padding:14px;display:grid;gap:12px}
+label{display:grid;gap:4px;font-size:.9rem;color:#46566f}
+input,select{font:inherit;padding:11px;border:1px solid #cbd5e3;border-radius:8px;width:100%;box-sizing:border-box}
+button,.btn{font:inherit;font-weight:600;padding:14px;border:0;border-radius:8px;background:#0b4ea2;color:#fff;text-align:center}
+button:disabled{opacity:.5}
+.sec{background:#e3ebf6;color:#0b4ea2}
+video{width:100%;border-radius:8px;background:#000}
+.chk{display:flex;gap:8px;align-items:center}.chk input{width:auto}
+#msg{position:sticky;top:0;background:#fff3d6;border-radius:8px;padding:10px;font-weight:600}
+#msg:empty{display:none}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<h1>Registro de personal</h1>
+<p id="msg" role="status"></p>
+
+<section id="entrada">
+  <label>Clave<input id="clave" type="password"></label>
+  <label>Quién digita<select id="usuario"><option value="">Seleccionar</option><option>Emelson</option><option>Cristina</option><option>Chrisalis</option><option>Kirsys</option></select></label>
+  <button id="entrar" type="button">Entrar</button>
+</section>
+
+<section id="lector" hidden>
+  <button id="escanear" type="button">Escanear cédula</button>
+  <video id="video" playsinline muted hidden></video>
+  <label id="zbox" hidden>Acercar<input id="zoom" type="range"></label>
+  <button id="luz" type="button" class="sec" hidden>Linterna</button>
+  <label class="btn sec">Si no lee: tomar foto<input id="foto" type="file" accept="image/*" capture="environment" hidden></label>
+  <label>O escriba la cédula<input id="manual" inputmode="numeric"></label>
+</section>
+
+<form id="form" hidden>
+  <label>Cédula *<input id="cedula" required inputmode="numeric"></label>
+  <label>Nombres *<input id="nombres" required></label>
+  <label>Apellidos *<input id="apellidos" required></label>
+  <label>Teléfono *<input id="telefono" type="tel" required></label>
+  <label>Provincia *<select id="provincia" required><option value="">Seleccionar</option></select></label>
+  <label>Dirección *<input id="direccion" required></label>
+  <label>WhatsApp<input id="whatsapp" type="tel"></label>
+  <label class="chk"><input id="igual" type="checkbox">WhatsApp igual al teléfono</label>
+  <label>Estación<input id="estacion" list="lest"></label>
+  <label>Función actual<input id="funcion" list="lfun"></label>
+  <datalist id="lest"></datalist><datalist id="lfun"></datalist>
+  <details><summary>Cursos</summary><div id="cursos"></div>
+    <label>Otros cursos (separados por coma)<input id="otros"></label></details>
+  <button id="guardar">Guardar</button>
+  <button id="limpiar" type="button" class="sec">Limpiar</button>
+</form>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const CAMPOS = ['cedula','nombres','apellidos','telefono','provincia','direccion','whatsapp','estacion','funcion'];
+"Azua,Bahoruco,Barahona,Dajabón,Distrito Nacional,Duarte,El Seibo,Elías Piña,Espaillat,Hato Mayor,Hermanas Mirabal,Independencia,La Altagracia,La Romana,La Vega,María Trinidad Sánchez,Monseñor Nouel,Monte Cristi,Monte Plata,Pedernales,Peravia,Puerto Plata,Samaná,San Cristóbal,San José de Ocoa,San Juan,San Pedro de Macorís,Sánchez Ramírez,Santiago,Santiago Rodríguez,Santo Domingo,Valverde"
+  .split(',').forEach(p => $('provincia').add(new Option(p, p)));
+let clave = '';
+const decir = t => { $('msg').textContent = t; if (t) window.scrollTo(0, 0); };
+const fallo = e => { $('guardar').disabled = false; decir(e.message.replace('Error: ', '')); };
+// PEGUE AQUÍ el enlace de su aplicación web (termina en /exec)
+const API = 'PEGAR_ENLACE_EXEC';
+const llamar = async (fn, args) => {
+  if (!API.endsWith('/exec')) throw new Error('Falta pegar el enlace /exec en index.html.');
+  let j;
+  try { j = await (await fetch(API, { method: 'POST', body: JSON.stringify({ fn, args }) })).json(); }
+  catch (e) { throw new Error('Sin conexión con la hoja. Revise internet y la implementación.'); }
+  if (j.error) throw new Error(j.error);
+  return j.ok;
+};
+const servidor = ok => Object.fromEntries(['inicio','buscar','guardar']
+  .map(fn => [fn, (...a) => llamar(fn, a).then(ok).catch(fallo)]));
+const fmt = c => { const d = c.replace(/\D/g, ''); return d.length === 11 ? d.slice(0,3)+'-'+d.slice(3,10)+'-'+d.slice(10) : c; };
+
+$('entrar').onclick = () => {
+  if (!$('usuario').value) return decir('Seleccione quién digita.');
+  clave = $('clave').value;
+  decir('Entrando...');
+  servidor(r => {
+    for (const [id, v] of [['lest', r.estaciones], ['lfun', r.funciones]])
+      $(id).replaceChildren(...v.map(x => new Option(x)));
+    $('cursos').replaceChildren(...r.cursos.filter(c => c[0] !== 'OTRO').map(c => {
+      const l = document.createElement('label'), i = document.createElement('input');
+      l.className = 'chk'; i.type = 'checkbox'; i.value = c[0]; i.dataset.nombre = c[1];
+      l.append(i, c[1]); return l;
+    }));
+    $('entrada').hidden = true; $('lector').hidden = false; $('form').hidden = false;
+    decir('');
+  }).inicio(clave);
+};
+
+function limpiar() { $('form').reset(); $('manual').value = ''; }
+$('limpiar').onclick = () => { limpiar(); decir(''); };
+$('igual').onchange = () => { if ($('igual').checked) $('whatsapp').value = $('telefono').value; };
+
+function cargar(base) {
+  limpiar();
+  $('cedula').value = base.cedula;
+  $('nombres').value = base.nombres || '';
+  $('apellidos').value = base.apellidos || '';
+  decir('Buscando en la hoja...');
+  servidor(p => {
+    if ($('cedula').value !== base.cedula) return;
+    if (!p) return decir('Persona nueva. Complete los datos.');
+    CAMPOS.forEach(k => {
+      if (k === 'cedula' || !p[k]) return;
+      if (k === 'provincia' && ![...$(k).options].some(o => o.value === p[k])) $(k).add(new Option(p[k]));
+      $(k).value = p[k];
+    });
+    decir('Ya está registrada. Revise y complete lo que falte.');
+  }).buscar(clave, base.cedula);
+}
+
+$('manual').onchange = () => {
+  const c = fmt($('manual').value);
+  if (c.replace(/\D/g, '').length === 11) cargar({ cedula: c }); else decir('La cédula debe tener 11 dígitos.');
+};
+
+const lienzo = document.createElement('canvas'), ctx = lienzo.getContext('2d', { willReadFrequently: true });
+let detector = null;
+if ('BarcodeDetector' in window) BarcodeDetector.getSupportedFormats()
+  .then(f => { if (f.includes('qr_code')) detector = new BarcodeDetector({ formats: ['qr_code'] }); }).catch(() => {});
+
+async function leerQR(fuente, w, h, max) {
+  if (detector) {
+    try { const r = await detector.detect(fuente); if (r.length) return r[0].rawValue; } catch (e) {}
+  }
+  const k = Math.min(1, max / Math.max(w, h));
+  lienzo.width = w * k; lienzo.height = h * k;
+  ctx.drawImage(fuente, 0, 0, lienzo.width, lienzo.height);
+  const d = ctx.getImageData(0, 0, lienzo.width, lienzo.height);
+  const r = window.jsQR && jsQR(d.data, d.width, d.height);
+  return r && r.data;
+}
+
+function usarTexto(t) {
+  const p = t.split('|').map(s => s.trim());
+  if (p.length < 3 || p[0].replace(/\D/g, '').length !== 11) { decir('Ese QR no es de una cédula.'); return false; }
+  cargar({ cedula: fmt(p[0]), nombres: p[1], apellidos: [p[2], p[3]].filter(Boolean).join(' ') });
+  return true;
+}
+
+let camara = null;
+function detener() {
+  if (camara) camara.getTracks().forEach(t => t.stop());
+  camara = null;
+  $('video').hidden = $('zbox').hidden = $('luz').hidden = true;
+  $('escanear').textContent = 'Escanear cédula';
+}
+$('escanear').onclick = async () => {
+  if (camara) return detener();
+  try {
+    camara = await navigator.mediaDevices.getUserMedia({ video: {
+      facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } } });
+  } catch (e) { return decir('No se pudo abrir la cámara. Permítala en el navegador.'); }
+  const flujo = camara, v = $('video'), pista = flujo.getVideoTracks()[0];
+  v.srcObject = flujo; v.hidden = false; await v.play();
+  $('escanear').textContent = 'Detener cámara';
+  decir('Apunte al código QR.');
+  const cap = pista.getCapabilities ? pista.getCapabilities() : {};
+  if (cap.zoom) {
+    const z = $('zoom');
+    z.min = cap.zoom.min; z.max = cap.zoom.max; z.step = cap.zoom.step || 0.1; z.value = pista.getSettings().zoom || cap.zoom.min;
+    z.oninput = () => pista.applyConstraints({ advanced: [{ zoom: Number(z.value) }] });
+    $('zbox').hidden = false;
+  }
+  if (cap.torch) {
+    let on = false;
+    $('luz').onclick = () => { on = !on; pista.applyConstraints({ advanced: [{ torch: on }] }); };
+    $('luz').hidden = false;
+  }
+  let ultimo = '';
+  const mirar = async () => {
+    if (camara !== flujo) return;
+    const t = v.videoWidth && await leerQR(v, v.videoWidth, v.videoHeight, 1400);
+    if (camara !== flujo) return;
+    if (t && t !== ultimo) {
+      ultimo = t;
+      if (usarTexto(t)) { if (navigator.vibrate) navigator.vibrate(100); return detener(); }
+    }
+    setTimeout(mirar, 120);
+  };
+  mirar();
+};
+
+$('foto').onchange = async e => {
+  const archivo = e.target.files[0]; if (!archivo) return;
+  detener(); decir('Leyendo el QR...');
+  const img = new Image(), url = URL.createObjectURL(archivo);
+  try {
+    img.src = url; await img.decode();
+    let t = null;
+    for (const max of [1600, 1000, 2600, 600]) { t = await leerQR(img, img.naturalWidth, img.naturalHeight, max); if (t) break; }
+    if (t) usarTexto(t); else decir('No pude leer el QR. Aleje un poco, enfoque y evite reflejos.');
+  } catch (err) { decir('No pude abrir la imagen.'); }
+  URL.revokeObjectURL(url); e.target.value = '';
+};
+
+$('form').onsubmit = e => {
+  e.preventDefault();
+  const p = {};
+  CAMPOS.forEach(k => p[k] = $(k).value.trim());
+  const marcados = [...document.querySelectorAll('#cursos input:checked')];
+  p.codigos = marcados.map(i => i.value).join('; ');
+  p.reportados = marcados.map(i => i.dataset.nombre).concat($('otros').value.trim()).filter(Boolean).join(', ');
+  const vacios = [['whatsapp','WhatsApp'],['estacion','Estación'],['funcion','Función actual'],['reportados','Cursos']]
+    .filter(c => !p[c[0]]).map(c => c[1]);
+  if (vacios.length && !confirm('Sin completar: ' + vacios.join(', ') + '.\n¿Guardar así?')) return;
+  enviar(p, false);
+};
+
+function enviar(p, actualizar) {
+  $('guardar').disabled = true;
+  decir('Guardando...');
+  servidor(r => {
+    $('guardar').disabled = false;
+    if (r.existe) {
+      if (confirm('Esta cédula ya está en la hoja. ¿Actualizar sus datos?')) enviar(p, true);
+      else decir('No se guardó.');
+      return;
+    }
+    limpiar();
+    decir((r.nuevo ? 'Registrado: ' : 'Actualizado: ') + p.nombres + ' ' + p.apellidos);
+  }).guardar(clave, p, actualizar, $('usuario').value);
+}
+</script>
+</body>
+</html>
